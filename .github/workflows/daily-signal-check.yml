@@ -1,0 +1,46 @@
+name: Daily signal check
+
+on:
+  schedule:
+    # 21:30 UTC = 4:30pm US Eastern (standard time) / 1:30pm US Pacific -- after the US market close
+    - cron: "30 21 * * 1-5"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run daily signal check
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+          TICKERS: ${{ secrets.TICKERS }}
+          TICKER_POSITION_OVERRIDES: ${{ secrets.TICKER_POSITION_OVERRIDES }}
+          PAPER_TRADING: "true"
+        run: python run.py daily
+
+      # GitHub auto-disables a scheduled workflow after 60 days with no commits
+      # to the repo. This step makes a tiny commit (just a timestamp, no
+      # financial info) once a day so that never happens.
+      - name: Record heartbeat
+        run: |
+          date -u "+%Y-%m-%d %H:%M UTC" > last_run.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add last_run.txt
+          git diff --cached --quiet || git commit -m "Heartbeat: keep scheduled workflow active"
+          git push
